@@ -1,0 +1,2409 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>重力測勘實驗完整報告 | Scintrex CG-6 校準實作與 15 站重測數據處理</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Metallic Industrial & Brushed Titanium Palette */
+      --bg-obsidian: #090b0f;
+      --bg-gunmetal: #11151c;
+      --metal-dark: #181d26;
+      --metal-mid: #232a36;
+      --metal-light: #353f50;
+      --chrome-bright: #e5ebf3;
+      --chrome-muted: #9aa7b8;
+      --chrome-dim: #6f7c8e;
+      --titanium-gold: #d1b072;
+      --titanium-gold-soft: rgba(209, 176, 114, 0.22);
+      --steel-cyan: #76b6d9;
+      --steel-cyan-soft: rgba(118, 182, 217, 0.18);
+
+      /* Metallic Borders & Specular Highlights */
+      --bevel-top: rgba(236, 242, 250, 0.24);
+      --bevel-side: rgba(178, 190, 206, 0.14);
+      --bevel-bottom: rgba(0, 0, 0, 0.65);
+
+      /* Instrument Status LEDs */
+      --led-red: #ff3b30;
+      --led-red-glow: rgba(255, 59, 48, 0.55);
+      --led-orange: #ff9500;
+      --led-orange-glow: rgba(255, 149, 0, 0.55);
+      --led-green: #28cd41;
+      --led-green-glow: rgba(40, 205, 65, 0.55);
+
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --shadow-metal: 0 22px 54px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+      color: var(--chrome-bright);
+      background-color: var(--bg-obsidian);
+      line-height: 1.72;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    .mono {
+      font-family: "JetBrains Mono", "Consolas", monospace;
+    }
+
+    /* Binary 0/1 Massive Data Canvas Backdrop */
+    #binary-matrix-bg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -3;
+      pointer-events: none;
+      display: block;
+    }
+
+    /* Brushed Metallic Sheen + Subtle Vignette */
+    .metallic-sheen-layer {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(185, 204, 224, 0.08), transparent 46%),
+        radial-gradient(circle at 82% 76%, rgba(209, 176, 114, 0.07), transparent 48%),
+        repeating-linear-gradient(
+          90deg,
+          rgba(255, 255, 255, 0.012) 0px,
+          rgba(255, 255, 255, 0.012) 1px,
+          transparent 1px,
+          transparent 4px
+        ),
+        linear-gradient(180deg, rgba(9, 11, 15, 0.62) 0%, rgba(12, 15, 21, 0.78) 60%, rgba(7, 9, 12, 0.9) 100%);
+    }
+
+    /* Sticky Metallic Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: linear-gradient(180deg, rgba(28, 34, 44, 0.92), rgba(14, 18, 24, 0.92));
+      border-bottom: 1px solid rgba(209, 176, 114, 0.28);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .topbar-inner {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 0.75rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      font-weight: 800;
+      color: var(--chrome-bright);
+      text-decoration: none;
+      letter-spacing: 0.02em;
+    }
+
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--led-green);
+      box-shadow: 0 0 12px var(--led-green-glow);
+      animation: pulse-green 2.3s ease-in-out infinite;
+    }
+
+    @keyframes pulse-green {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50% { transform: scale(1.22); opacity: 0.65; }
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.15rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-links a {
+      color: var(--chrome-muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--titanium-gold);
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 2.6rem;
+    }
+
+    /* Metallic Panel Base */
+    .metal-panel {
+      position: relative;
+      border-radius: 22px;
+      background: linear-gradient(148deg, rgba(35, 42, 54, 0.86) 0%, rgba(19, 23, 30, 0.92) 55%, rgba(14, 17, 23, 0.95) 100%);
+      border-top: 1px solid var(--bevel-top);
+      border-left: 1px solid var(--bevel-side);
+      border-right: 1px solid var(--bevel-side);
+      border-bottom: 1px solid rgba(209, 176, 114, 0.22);
+      box-shadow: var(--shadow-metal);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 2.2rem;
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 2.5rem;
+      overflow: hidden;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 2rem;
+      align-items: center;
+    }
+
+    .author-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding: 0.42rem 0.95rem;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--titanium-gold);
+      background: linear-gradient(90deg, rgba(209, 176, 114, 0.14), rgba(118, 182, 217, 0.1));
+      border: 1px solid rgba(209, 176, 114, 0.38);
+      margin-bottom: 1rem;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.9rem, 3.5vw, 2.75rem);
+      line-height: 1.24;
+      font-weight: 900;
+      margin-bottom: 0.9rem;
+      background: linear-gradient(95deg, #ffffff 0%, #cfd8e3 42%, #e0c184 80%, #9ac7e3 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-lead {
+      color: var(--chrome-muted);
+      font-size: 1.02rem;
+      max-width: 64ch;
+      margin-bottom: 1.5rem;
+    }
+
+    .hero-highlights {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
+    }
+
+    .metal-kpi {
+      background: linear-gradient(160deg, rgba(28, 34, 44, 0.92), rgba(13, 16, 22, 0.95));
+      border-top: 1px solid rgba(255, 255, 255, 0.18);
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.65);
+      border-radius: var(--radius-md);
+      padding: 0.9rem 1.05rem;
+    }
+
+    .kpi-label {
+      font-size: 0.77rem;
+      color: var(--chrome-dim);
+      margin-bottom: 0.18rem;
+    }
+
+    .kpi-value {
+      font-size: 1.06rem;
+      font-weight: 700;
+      color: var(--chrome-bright);
+    }
+
+    .kpi-sub {
+      font-size: 0.78rem;
+      color: var(--titanium-gold);
+      margin-top: 0.15rem;
+    }
+
+    /* Hero Right Telemetry Metal Card */
+    .telemetry-card {
+      background: linear-gradient(165deg, rgba(19, 24, 32, 0.96), rgba(10, 13, 18, 0.98));
+      border: 1px solid rgba(209, 176, 114, 0.34);
+      border-radius: var(--radius-lg);
+      padding: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.95rem;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .telemetry-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--titanium-gold);
+      padding-bottom: 0.55rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.65rem;
+    }
+
+    .tel-item {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+    }
+
+    .tel-item span {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--chrome-dim);
+    }
+
+    .tel-item strong {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.92rem;
+      color: var(--chrome-bright);
+    }
+
+    .tel-formula {
+      background: rgba(0, 0, 0, 0.36);
+      border: 1px solid rgba(118, 182, 217, 0.25);
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      font-size: 0.82rem;
+      color: var(--chrome-muted);
+    }
+
+    .tel-formula code {
+      display: block;
+      margin-top: 0.3rem;
+      color: #b7dcf2;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.8rem;
+    }
+
+    /* Section Header */
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.6rem;
+      padding-bottom: 0.95rem;
+      border-bottom: 1px solid rgba(209, 176, 114, 0.22);
+    }
+
+    .section-tag {
+      display: inline-block;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--steel-cyan);
+      margin-bottom: 0.3rem;
+    }
+
+    .section-title {
+      font-size: clamp(1.35rem, 2.3vw, 1.82rem);
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .section-desc {
+      color: var(--chrome-muted);
+      font-size: 0.95rem;
+      max-width: 72ch;
+      margin-top: 0.35rem;
+    }
+
+    /* Buttons (Metallic Bevel) */
+    .metal-btn {
+      padding: 0.48rem 0.95rem;
+      border-radius: 9px;
+      border: 1px solid rgba(214, 221, 230, 0.22);
+      background: linear-gradient(180deg, #2d3544 0%, #1c222c 100%);
+      color: var(--chrome-bright);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .metal-btn:hover {
+      border-color: var(--titanium-gold);
+      color: #fff;
+      background: linear-gradient(180deg, #394457 0%, #242b38 100%);
+    }
+
+    .metal-btn.active {
+      border-color: var(--titanium-gold);
+      background: linear-gradient(180deg, rgba(209, 176, 114, 0.34), rgba(145, 114, 62, 0.28));
+      color: #fff8ea;
+    }
+
+    /* Interactive Gravity Data Organizer (15-station CSV + 45 raw readings) */
+    .organizer-tabs {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.9rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .summary-box {
+      background: linear-gradient(160deg, rgba(24, 29, 38, 0.95), rgba(13, 16, 22, 0.96));
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-left: 3px solid var(--titanium-gold);
+      border-radius: 12px;
+      padding: 0.85rem 1rem;
+    }
+
+    .summary-box.cyan { border-left-color: var(--steel-cyan); }
+    .summary-box.green { border-left-color: var(--led-green); }
+
+    .summary-box span {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--chrome-dim);
+    }
+
+    .summary-box strong {
+      display: block;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 1.12rem;
+      color: #fff;
+      margin-top: 0.15rem;
+    }
+
+    .summary-box small {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--chrome-muted);
+      margin-top: 0.15rem;
+    }
+
+    .organizer-controls {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 1.1rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .control-card {
+      background: rgba(11, 14, 20, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 1rem 1.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+
+    .control-row {
+      display: flex;
+      gap: 0.55rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .control-label {
+      font-size: 0.8rem;
+      color: var(--titanium-gold);
+      font-weight: 700;
+    }
+
+    .metal-input, .metal-select {
+      background: #0d1117;
+      border: 1px solid rgba(214, 221, 230, 0.22);
+      color: var(--chrome-bright);
+      border-radius: 8px;
+      padding: 0.42rem 0.7rem;
+      font-size: 0.84rem;
+      font-family: "JetBrains Mono", "Noto Sans TC", sans-serif;
+    }
+
+    .metal-input:focus, .metal-select:focus {
+      outline: none;
+      border-color: var(--titanium-gold);
+    }
+
+    .chart-and-inspector {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 1.3rem;
+      margin-bottom: 1.4rem;
+      align-items: stretch;
+    }
+
+    .chart-card, .inspector-card {
+      background: linear-gradient(165deg, rgba(16, 20, 27, 0.96), rgba(9, 12, 16, 0.98));
+      border: 1px solid rgba(209, 176, 114, 0.24);
+      border-radius: var(--radius-lg);
+      padding: 1.2rem;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .chart-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.8rem;
+    }
+
+    .chart-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .inspector-card h3 {
+      font-size: 1.02rem;
+      color: var(--titanium-gold);
+      margin-bottom: 0.65rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .inspector-kv {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.55rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .kv-box {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 9px;
+      padding: 0.55rem 0.7rem;
+    }
+
+    .kv-box span {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--chrome-dim);
+    }
+
+    .kv-box strong {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.9rem;
+      color: #fff;
+    }
+
+    .formula-breakdown {
+      margin-top: auto;
+      background: rgba(0, 0, 0, 0.42);
+      border: 1px solid rgba(118, 182, 217, 0.22);
+      border-radius: 10px;
+      padding: 0.8rem;
+      font-size: 0.82rem;
+      color: var(--chrome-muted);
+    }
+
+    .formula-breakdown code {
+      display: block;
+      margin-top: 0.35rem;
+      font-family: "JetBrains Mono", monospace;
+      color: #a9d6f0;
+      font-size: 0.79rem;
+      line-height: 1.55;
+    }
+
+    /* Data Table */
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 14px;
+      border: 1px solid rgba(209, 176, 114, 0.24);
+      background: rgba(10, 13, 18, 0.9);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 880px;
+      font-size: 0.86rem;
+    }
+
+    thead {
+      background: linear-gradient(180deg, rgba(48, 57, 72, 0.95), rgba(26, 32, 42, 0.95));
+    }
+
+    th {
+      padding: 0.82rem 0.72rem;
+      text-align: left;
+      font-weight: 700;
+      color: var(--chrome-bright);
+      border-bottom: 1px solid rgba(209, 176, 114, 0.3);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 0.68rem 0.72rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      vertical-align: middle;
+    }
+
+    tbody tr {
+      cursor: pointer;
+      transition: background 0.16s ease;
+    }
+
+    tbody tr:hover,
+    tbody tr.active-row {
+      background: rgba(209, 176, 114, 0.14);
+    }
+
+    .station-pill {
+      display: inline-block;
+      padding: 0.18rem 0.58rem;
+      border-radius: 999px;
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+      font-size: 0.8rem;
+      background: rgba(209, 176, 114, 0.16);
+      color: var(--titanium-gold);
+      border: 1px solid rgba(209, 176, 114, 0.38);
+    }
+
+    .suspect-pill {
+      display: inline-block;
+      padding: 0.14rem 0.48rem;
+      border-radius: 6px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+
+    .suspect-0 { background: rgba(40, 205, 65, 0.14); color: #7ae58b; border: 1px solid rgba(40, 205, 65, 0.3); }
+    .suspect-1 { background: rgba(255, 149, 0, 0.16); color: #ffbe5c; border: 1px solid rgba(255, 149, 0, 0.38); }
+
+    /* Leveling Section */
+    .leveling-layout {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 1.7rem;
+      align-items: start;
+    }
+
+    .traffic-flow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      background: rgba(9, 12, 17, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 0.95rem 1.1rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .led-stage {
+      flex: 1;
+      text-align: center;
+      padding: 0.65rem 0.45rem;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.22s ease;
+    }
+
+    .led-stage.active {
+      background: rgba(209, 176, 114, 0.12);
+      border-color: rgba(209, 176, 114, 0.5);
+      transform: translateY(-2px);
+    }
+
+    .led-orb {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      margin: 0 auto 0.45rem;
+    }
+
+    .led-orb.red { background: var(--led-red); box-shadow: 0 0 14px var(--led-red-glow); }
+    .led-orb.orange { background: var(--led-orange); box-shadow: 0 0 14px var(--led-orange-glow); }
+    .led-orb.green { background: var(--led-green); box-shadow: 0 0 14px var(--led-green-glow); }
+
+    .led-stage strong { display: block; font-size: 0.88rem; }
+    .led-stage span { font-size: 0.75rem; color: var(--chrome-dim); }
+    .flow-arrow { color: var(--titanium-gold); font-weight: 700; }
+
+    .step-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 0.95rem;
+    }
+
+    .step-card {
+      display: grid;
+      grid-template-columns: 110px 1fr;
+      gap: 1rem;
+      background: linear-gradient(160deg, rgba(24, 29, 38, 0.9), rgba(13, 16, 22, 0.95));
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 0.85rem;
+      align-items: center;
+      transition: border-color 0.2s ease;
+    }
+
+    .step-card:hover { border-color: rgba(209, 176, 114, 0.52); }
+
+    .step-thumb {
+      width: 110px;
+      height: 110px;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: zoom-in;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .step-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.3s ease;
+    }
+
+    .step-thumb:hover img { transform: scale(1.06); }
+
+    .step-badge {
+      display: inline-flex;
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      margin-bottom: 0.3rem;
+    }
+
+    .badge-red { background: rgba(255, 59, 48, 0.16); color: #ff827a; border: 1px solid rgba(255, 59, 48, 0.38); }
+    .badge-orange { background: rgba(255, 149, 0, 0.16); color: #ffbe5c; border: 1px solid rgba(255, 149, 0, 0.38); }
+    .badge-green { background: rgba(40, 205, 65, 0.16); color: #75eb87; border: 1px solid rgba(40, 205, 65, 0.38); }
+
+    .step-card h3 { font-size: 0.98rem; margin-bottom: 0.2rem; }
+    .step-card p { font-size: 0.86rem; color: var(--chrome-muted); }
+
+    /* Interactive CG-6 Leveling Simulator */
+    .simulator-card {
+      background: linear-gradient(160deg, rgba(26, 32, 42, 0.95), rgba(11, 14, 20, 0.98));
+      border: 1px solid rgba(209, 176, 114, 0.32);
+      border-radius: var(--radius-lg);
+      padding: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .sim-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .sim-header h3 { font-size: 1.03rem; color: var(--chrome-bright); }
+
+    .cg6-chassis {
+      background: linear-gradient(180deg, #1d6ec2 0%, #144f8f 100%);
+      border-radius: 16px;
+      padding: 1.05rem;
+      border: 2px solid #63a7eb;
+      box-shadow: inset 0 2px 10px rgba(255, 255, 255, 0.22), 0 12px 26px rgba(0, 0, 0, 0.52);
+    }
+
+    .cg6-screen {
+      background: #9db4a4;
+      color: #15211a;
+      border: 4px solid #dce5ea;
+      border-radius: 8px;
+      padding: 0.72rem 0.9rem;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.8rem;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.28);
+    }
+
+    .cg6-screen-top {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(21, 33, 26, 0.28);
+      padding-bottom: 0.32rem;
+      margin-bottom: 0.45rem;
+      font-weight: 700;
+    }
+
+    .cg6-level-target {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    .crosshair-box {
+      width: 76px;
+      height: 76px;
+      border: 2px solid #1e3326;
+      border-radius: 8px;
+      position: relative;
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    .crosshair-box::before,
+    .crosshair-box::after {
+      content: "";
+      position: absolute;
+      background: rgba(21, 33, 26, 0.35);
+    }
+
+    .crosshair-box::before { left: 50%; top: 0; bottom: 0; width: 1px; }
+    .crosshair-box::after { top: 50%; left: 0; right: 0; height: 1px; }
+
+    .crosshair-zone {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border: 1.5px dashed #1e3326;
+      border-radius: 50%;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .crosshair-dot {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #15211a;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      transition: all 0.12s ease;
+    }
+
+    .cg6-keypad-bar {
+      margin-top: 0.85rem;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(255, 255, 255, 0.45);
+      border-radius: 999px;
+      padding: 0.52rem 0.85rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.55rem;
+    }
+
+    .arc-led {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: #fff;
+      border: 2px solid rgba(255, 255, 255, 0.75);
+      transition: all 0.22s ease;
+    }
+
+    .arc-led.red { background: var(--led-red); box-shadow: 0 0 18px var(--led-red-glow); }
+    .arc-led.orange { background: var(--led-orange); box-shadow: 0 0 18px var(--led-orange-glow); }
+    .arc-led.green { background: var(--led-green); box-shadow: 0 0 18px var(--led-green-glow); }
+
+    .sim-record-btn {
+      padding: 0.42rem 0.9rem;
+      border-radius: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+      font-size: 0.8rem;
+      cursor: pointer;
+      background: #0c2645;
+      color: #b4d1ef;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      transition: all 0.2s ease;
+    }
+
+    .sim-record-btn.ready {
+      background: var(--led-green);
+      color: #05220b;
+      box-shadow: 0 0 14px var(--led-green-glow);
+    }
+
+    .sim-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.8rem;
+    }
+
+    .knob-control {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 0.65rem 0.8rem;
+    }
+
+    .knob-control.priority {
+      border-color: rgba(209, 176, 114, 0.45);
+      background: rgba(209, 176, 114, 0.07);
+    }
+
+    .knob-control label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+    }
+
+    .knob-control input[type="range"] {
+      width: 100%;
+      accent-color: var(--titanium-gold);
+      cursor: pointer;
+    }
+
+    .sim-presets { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .sim-presets .metal-btn { flex: 1; min-width: 110px; font-size: 0.78rem; padding: 0.42rem 0.55rem; }
+
+    .sim-status-note {
+      font-size: 0.84rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--chrome-muted);
+      border-left: 3px solid var(--titanium-gold);
+    }
+
+    /* Specs, Processing & Reflection Grids */
+    .cards-2col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+
+    .cards-3col {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1.2rem;
+    }
+
+    .sub-metal-card {
+      background: linear-gradient(160deg, rgba(25, 30, 39, 0.9), rgba(13, 16, 22, 0.94));
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-top: 2px solid var(--titanium-gold);
+      border-radius: 14px;
+      padding: 1.25rem;
+    }
+
+    .sub-metal-card.cyan { border-top-color: var(--steel-cyan); }
+    .sub-metal-card.chrome { border-top-color: var(--chrome-bright); }
+
+    .sub-metal-card h3 {
+      font-size: 1.03rem;
+      color: #fff;
+      margin-bottom: 0.6rem;
+    }
+
+    .sub-metal-card p, .sub-metal-card li {
+      font-size: 0.89rem;
+      color: var(--chrome-muted);
+    }
+
+    .spec-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .spec-list li strong { color: var(--chrome-bright); }
+
+    /* Photo Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+      gap: 1.2rem;
+    }
+
+    .photo-card {
+      background: linear-gradient(165deg, rgba(25, 31, 40, 0.92), rgba(12, 15, 21, 0.96));
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.22s ease, border-color 0.22s ease;
+    }
+
+    .photo-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(209, 176, 114, 0.55);
+    }
+
+    .photo-media {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      overflow: hidden;
+      background: #06080b;
+      cursor: zoom-in;
+    }
+
+    .photo-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.35s ease;
+    }
+
+    .photo-media:hover img { transform: scale(1.05); }
+
+    .photo-media.rotate-upright img {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 75%;
+      height: 133.3333%;
+      transform: translate(-50%, -50%) rotate(-90deg);
+    }
+
+    .photo-media.rotate-upright:hover img {
+      transform: translate(-50%, -50%) rotate(-90deg) scale(1.05);
+    }
+
+    .photo-tag {
+      position: absolute;
+      top: 0.65rem;
+      left: 0.65rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 700;
+      background: rgba(12, 15, 20, 0.86);
+      border: 1px solid rgba(209, 176, 114, 0.45);
+      color: var(--titanium-gold);
+    }
+
+    .photo-body {
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      flex: 1;
+    }
+
+    .photo-body h4 { font-size: 0.96rem; color: #fff; }
+    .photo-body p { font-size: 0.84rem; color: var(--chrome-muted); }
+    .photo-filename {
+      margin-top: auto;
+      padding-top: 0.4rem;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.73rem;
+      color: var(--chrome-dim);
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(5, 7, 10, 0.92);
+      backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+
+    .lightbox.open { display: flex; }
+
+    .lightbox-inner {
+      max-width: 960px;
+      width: 100%;
+      background: linear-gradient(165deg, #1b212b, #10141b);
+      border: 1px solid rgba(209, 176, 114, 0.42);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 28px 75px rgba(0, 0, 0, 0.82);
+      display: flex;
+      flex-direction: column;
+      max-height: 92vh;
+    }
+
+    .lightbox-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.85rem 1.2rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      gap: 1rem;
+    }
+
+    .lightbox-actions { display: flex; gap: 0.55rem; }
+
+    .lightbox-stage {
+      flex: 1;
+      min-height: 360px;
+      max-height: 68vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #06080c;
+      padding: 1rem;
+    }
+
+    .lightbox-stage img {
+      max-width: 100%;
+      max-height: 62vh;
+      object-fit: contain;
+      border-radius: 8px;
+      transition: transform 0.25s ease;
+    }
+
+    .lightbox-caption {
+      padding: 0.9rem 1.2rem;
+      font-size: 0.9rem;
+      color: var(--chrome-muted);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    footer {
+      text-align: center;
+      color: var(--chrome-dim);
+      font-size: 0.84rem;
+      padding: 2rem 1rem 3rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(9, 11, 15, 0.85);
+    }
+
+    @media (max-width: 1024px) {
+      .hero-grid,
+      .organizer-controls,
+      .chart-and-inspector,
+      .leveling-layout,
+      .cards-2col,
+      .cards-3col {
+        grid-template-columns: 1fr;
+      }
+      .summary-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 640px) {
+      .metal-panel, .hero { padding: 1.35rem; }
+      .hero-highlights, .summary-strip, .sim-controls, .telemetry-grid, .inspector-kv {
+        grid-template-columns: 1fr;
+      }
+      .step-card { grid-template-columns: 1fr; }
+      .step-thumb { width: 100%; height: 190px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Massive Binary (0 & 1) Data Matrix Canvas -->
+  <canvas id="binary-matrix-bg" aria-hidden="true"></canvas>
+  <div class="metallic-sheen-layer" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>重力測勘實驗完整報告 <span class="mono" style="color: var(--titanium-gold); font-size: 0.84em;">CG-6 • U11410015</span></span>
+      </a>
+      <nav class="nav-links">
+        <a href="#gravity-organizer">重測數據互動整理</a>
+        <a href="#leveling">儀器校準與紀錄</a>
+        <a href="#processing-notes">資料處理與儀器規格</a>
+        <a href="#reflection">實驗心得</a>
+        <a href="#gallery">現場照片紀錄</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <!-- Hero -->
+    <section class="metal-panel hero">
+      <div class="hero-grid">
+        <div>
+          <div class="author-bar">
+            <span>系級：地生二</span>
+            <span>•</span>
+            <span class="mono">學號：U11410015</span>
+            <span>•</span>
+            <span>姓名：林柏揚</span>
+          </div>
+          <h1>重力測勘實驗：<br />CG-6 校準實作與 15 站迴圈漂移修正</h1>
+          <p class="hero-lead">
+            依循《重力測勘實驗》完整報告與實測計算資料，整合加拿大 <strong style="color:#fff;">Scintrex CG-6 Autograv™</strong>（約新台幣 400 萬級）之電子輔助調平操作、每 30 秒五連測記錄方式，以及自 <span class="mono">01:54:43</span> 至 <span class="mono">03:26:22</span> 共 <strong>15 次設站</strong>（測點 <span class="mono">0 → 26 → 0</span>）的迴圈漂移與相對基站數據互動整理。
+          </p>
+          <div class="hero-highlights">
+            <div class="metal-kpi">
+              <div class="kpi-label">水平校準核心</div>
+              <div class="kpi-value">右側腳架旋鈕優先調整</div>
+              <div class="kpi-sub">紅燈 → 橘燈 → 綠燈（雙綠燈完全水平）</div>
+            </div>
+            <div class="metal-kpi">
+              <div class="kpi-label">取樣與紀錄方式</div>
+              <div class="kpi-value mono">Timer: 030s × N: 0005</div>
+              <div class="kpi-sub">水平後按 RECORD，每 30 秒連測 5 筆</div>
+            </div>
+            <div class="metal-kpi">
+              <div class="kpi-label">完整迴圈設站數</div>
+              <div class="kpi-value mono">15 站（測點 0 – 26 – 0）</div>
+              <div class="kpi-sub">總歷時 01:31:39（5,499 秒）</div>
+            </div>
+            <div class="metal-kpi">
+              <div class="kpi-label">儀器靈敏度</div>
+              <div class="kpi-value mono">0.1 μGal 解析度</div>
+              <div class="kpi-sub">無靜電熔凝石英彈簧・重 5.2–5.5 kg</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="telemetry-card" aria-label="迴圈漂移修正計算基準">
+          <div class="telemetry-title">
+            <span>3.2 漂移修正計算基準</span>
+            <span class="mono" style="font-size: 0.74rem; color: var(--steel-cyan);">LOOP CLOSURE</span>
+          </div>
+          <div class="telemetry-grid">
+            <div class="tel-item">
+              <span>出發基站 (測點 0)</span>
+              <strong>2446.47700</strong>
+            </div>
+            <div class="tel-item">
+              <span>回基站閉合 (測點 0)</span>
+              <strong>2446.48124</strong>
+            </div>
+            <div class="tel-item">
+              <span>基站總漂移量</span>
+              <strong style="color: var(--titanium-gold);">+0.00424 mGal</strong>
+            </div>
+            <div class="tel-item">
+              <span>線性漂移率</span>
+              <strong style="color: var(--steel-cyan);">7.71049E-07</strong>
+            </div>
+          </div>
+          <div class="tel-formula">
+            <strong>標準運算式（單位：mGal / s）</strong>
+            <code>漂移率 = 0.00424 ÷ 5499 ≈ 7.71049 × 10⁻⁷ mGal/s</code>
+            <code>修正量 = 漂移率 × 經過多少秒</code>
+            <code>修正後 = 平均_mGal − 修正量</code>
+            <code>相對基站 = 修正後 − 2446.47700</code>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Section 1: Interactive Gravity Data Organizer (15 stations + 45 raw readings) -->
+    <section id="gravity-organizer" class="metal-panel">
+      <div class="section-header">
+        <div>
+          <span class="section-tag">Interactive Data Console • 15-Station Drift &amp; Raw Readings</span>
+          <h2 class="section-title">重測（重力）數據互動式整理中心</h2>
+          <p class="section-desc">
+            完整收錄 <span class="mono">1202_station_means---重力資料處理.csv</span> 的 <strong>15 次設站迴圈閉合資料</strong>，支援指標切換、測站篩選／排序、單站公式拆解、漂移參數試算與 CSV 匯出；亦可切換檢視紙本抄錄的 <strong>0–16m（45 筆）原始五連測讀數</strong>。
+          </p>
+        </div>
+        <div class="organizer-tabs" role="tablist" aria-label="數據視圖切換">
+          <button type="button" class="metal-btn active" data-view="loop15">15 站迴圈漂移修正 (CSV)</button>
+          <button type="button" class="metal-btn" data-view="raw45">紙本 0–16m 五連測明細 (45 筆)</button>
+        </div>
+      </div>
+
+      <!-- Loop 15 View -->
+      <div id="view-loop15">
+        <div class="summary-strip" id="loop-summary-strip"></div>
+
+        <div class="organizer-controls">
+          <div class="control-card">
+            <span class="control-label">篩選與排序條件</span>
+            <div class="control-row">
+              <button type="button" class="metal-btn active" data-filter="all">全部 15 站</button>
+              <button type="button" class="metal-btn" data-filter="suspect">含存疑讀數 (6 站)</button>
+              <button type="button" class="metal-btn" data-filter="stable">高精度 σ &lt; 5 μGal</button>
+              <button type="button" class="metal-btn" data-filter="base">基站閉合點 (0)</button>
+            </div>
+            <div class="control-row">
+              <label for="sort-select" style="font-size: 0.82rem; color: var(--chrome-muted);">排序：</label>
+              <select id="sort-select" class="metal-select">
+                <option value="seq">設站序（時間先後 1 → 15）</option>
+                <option value="rel-asc">相對基站 Δg（由低到高）</option>
+                <option value="sd-desc">標準差 σ（由大到小）</option>
+              </select>
+              <input id="station-search" class="metal-input" type="text" placeholder="搜尋測點編號 (如 14 或 26)..." style="flex: 1; min-width: 170px;" />
+              <button type="button" class="metal-btn" id="export-csv-btn">匯出計算結果 CSV</button>
+            </div>
+          </div>
+
+          <div class="control-card">
+            <span class="control-label">計算基準互動試算（對照平均 vs 中位數 / 閉合差微調）</span>
+            <div class="control-row">
+              <label style="font-size: 0.82rem; color: var(--chrome-muted);">統計代表值：</label>
+              <button type="button" class="metal-btn active" id="metric-mean-btn">平均_mGal</button>
+              <button type="button" class="metal-btn" id="metric-median-btn">中位數_mGal</button>
+              <button type="button" class="metal-btn" id="reset-calc-btn" style="margin-left: auto;">重設基準</button>
+            </div>
+            <div class="control-row">
+              <label for="closure-slider" style="font-size: 0.8rem; color: var(--chrome-muted);">模擬回基站閉合差：</label>
+              <input id="closure-slider" type="range" min="-0.020" max="0.020" step="0.0001" value="0.00424" style="flex: 1; accent-color: var(--titanium-gold);" />
+              <span id="closure-readout" class="mono" style="font-size: 0.82rem; color: var(--titanium-gold);">+0.00424 mGal</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-and-inspector">
+          <div class="chart-card">
+            <div class="chart-toolbar">
+              <strong id="chart-title" style="font-size: 0.96rem;">15 站重力變化與漂移修正比較圖</strong>
+              <div class="control-row">
+                <button type="button" class="metal-btn active" data-chartmode="rel">相對基站 Δg (mGal)</button>
+                <button type="button" class="metal-btn" data-chartmode="rawfixed">修正前 vs 修正後</button>
+                <button type="button" class="metal-btn" data-chartmode="sd">單站標準差 σ (μGal)</button>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <svg id="loop-chart" viewBox="0 0 740 310" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="15站重力數據互動圖表"></svg>
+            </div>
+          </div>
+
+          <aside class="inspector-card" aria-label="單站漂移計算拆解">
+            <h3>
+              <span>單站計算拆解面板</span>
+              <span id="insp-badge" class="station-pill">設站 1 • 測點 0</span>
+            </h3>
+            <div class="inspector-kv" id="insp-kv"></div>
+            <div class="formula-breakdown" id="insp-formula"></div>
+          </aside>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>設站序</th>
+                <th>測點</th>
+                <th>中間時間</th>
+                <th>經過秒數</th>
+                <th>代表讀數 (mGal)</th>
+                <th>標準差 σ (μGal)</th>
+                <th>存疑</th>
+                <th>漂移修正量</th>
+                <th>修正後 (mGal)</th>
+                <th>相對基站 (mGal)</th>
+              </tr>
+            </thead>
+            <tbody id="loop-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Raw 45 View -->
+      <div id="view-raw45" style="display: none;">
+        <div class="chart-and-inspector" style="margin-bottom: 1.25rem;">
+          <div class="chart-card">
+            <div class="chart-toolbar">
+              <strong style="font-size: 0.96rem;">紙本紀錄表 0–16m 五連測散布（每 30 秒一筆，共 45 筆）</strong>
+              <span class="mono" style="font-size: 0.78rem; color: var(--titanium-gold);">單位：mGal</span>
+            </div>
+            <div class="chart-wrap">
+              <svg id="raw-chart" viewBox="0 0 740 290" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="0到16m五連測重力散點圖"></svg>
+            </div>
+            <div id="raw-tooltip" style="margin-top: 0.6rem; font-size: 0.84rem; color: var(--chrome-muted);">
+              點擊圖表測點或下方表格列，可對照手寫紀錄表與 CG-6 螢幕數值。
+            </div>
+          </div>
+
+          <div class="inspector-card">
+            <h3>
+              <span>CG-6 螢幕 × 紙本交叉核對 (測點 14)</span>
+              <span class="mono" style="font-size: 0.74rem; color: #75eb87;">已自動轉正 90°</span>
+            </h3>
+            <div class="photo-media rotate-upright" style="border-radius: 10px; margin-bottom: 0.7rem;" onclick="openLightbox('S__34414702.jpg', 'CG-6 螢幕特寫核對（測點 14 五筆數值）', '螢幕顯示 Timer: 030、N: 0005 s，並記錄 02:38:34 至 02:40:34 共 5 筆重力值（2446.3934, 2446.3890, 2446.4087, 2446.3996, 2446.3913），與紙本紀錄表測點 14 完全吻合。', -90)">
+              <img src="S__34414702.jpg" alt="CG-6 螢幕顯示測點 14 五筆讀數" loading="lazy" />
+            </div>
+            <p style="font-size: 0.84rem; color: var(--chrome-muted); margin-bottom: 0.75rem;">
+              螢幕顯示 <span class="mono" style="color:#fff;">Timer: 030 / N: 0005 s</span>，5 筆讀數與手寫測點 14 完全一致。
+            </p>
+            <button type="button" class="metal-btn" onclick="openLightbox('S__34414701.jpg', '手寫重力實驗紀錄表（測點 0 – 16）', '完整記錄測點 0、2、4、6m、8、10、12、14、16 各 5 筆重力值與精確取樣時間（每 30 秒一筆），表頭標註日期、地點與迴圈。', 0)">
+              檢視手寫紀錄表原圖 (S__34414701.jpg)
+            </button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>測點編號</th>
+                <th>第 1 次 (+0s)</th>
+                <th>第 2 次 (+30s)</th>
+                <th>第 3 次 (+60s)</th>
+                <th>第 4 次 (+90s)</th>
+                <th>第 5 次 (+120s)</th>
+                <th>平均 (mGal)</th>
+                <th>標準差 (μGal)</th>
+              </tr>
+            </thead>
+            <tbody id="raw-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Leveling Calibration & Simulator -->
+    <section id="leveling" class="metal-panel">
+      <div class="section-header">
+        <div>
+          <span class="section-tag">Section 2.1 &amp; 2.2 • Electronic Tilt Leveling</span>
+          <h2 class="section-title">儀器校準三階段與記錄方式：右側旋鈕起手調平、30 秒五連測</h2>
+          <p class="section-desc">
+            CG-6 捨棄傳統人工判讀氣泡水準儀，改以底座雙軸電子傾斜感測器搭配彎月形 LED 燈。從兩隻腳旋鈕<strong>由右側開始轉動</strong>，引導燈號由<strong>紅 → 橘 → 綠</strong>；雙側綠燈完全校準成功後按 <span class="mono">RECORD</span>，依 <span class="mono">Timer: 030 / N: 0005</span> 每 30 秒連測 5 次。
+          </p>
+        </div>
+      </div>
+
+      <div class="leveling-layout">
+        <div>
+          <div class="traffic-flow" role="tablist" aria-label="校準階段">
+            <div class="led-stage active" data-preset="red">
+              <div class="led-orb red"></div>
+              <strong>階段一：紅燈</strong>
+              <span>未達水平</span>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="led-stage" data-preset="orange">
+              <div class="led-orb orange"></div>
+              <strong>階段二：橘燈過渡</strong>
+              <span>自右側旋鈕調整</span>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="led-stage" data-preset="green">
+              <div class="led-orb green"></div>
+              <strong>階段三：雙綠燈</strong>
+              <span>達成水平可記錄</span>
+            </div>
+          </div>
+
+          <div class="step-cards">
+            <article class="step-card">
+              <div class="step-thumb" onclick="openLightbox('S__34414705.jpg', '階段一：未達水平，左右水平校準指示燈呈現紅色', '儀器剛放置於測點時，左右兩側指示燈皆呈現紅色，表示傾斜過大尚未達成水平。', 0)">
+                <img src="S__34414705.jpg" alt="CG-6 左右指示燈呈現紅色" loading="lazy" />
+              </div>
+              <div>
+                <span class="step-badge badge-red">階段一 • 紅燈警示</span>
+                <h3>未達水平，左右水平校準指示燈呈現紅色</h3>
+                <p>設備上架於三腳架底座後，面板兩側弧形 LED 均亮紅燈，需先透過腳架旋鈕進行調平。</p>
+              </div>
+            </article>
+
+            <article class="step-card">
+              <div class="step-thumb" onclick="openLightbox('S__34414704.jpg', '階段二：自右側旋鈕開始調整水平直到綠色', '01:42:55 實作畫面：手握右側腳架旋鈕調整後右側燈號轉綠、左側進入橘燈過渡態（傾斜 -12 / +1）。', 0)">
+                <img src="S__34414704.jpg" alt="自右側旋鈕開始調整水平" loading="lazy" />
+              </div>
+              <div>
+                <span class="step-badge badge-orange">階段二 • 右側旋鈕優先</span>
+                <h3>自右側旋鈕開始調整水平直到綠色</h3>
+                <p>從右側腳架旋鈕起手旋轉，搭配左腳微調，使燈號從紅色經橘色轉向綠色（照片顯示右綠左橘，傾斜 <span class="mono">-12 / +1</span>）。</p>
+              </div>
+            </article>
+
+            <article class="step-card">
+              <div class="step-thumb" onclick="openLightbox('S__34414703.jpg', '階段三：達成水平後兩側指示燈均呈現綠色', '01:44:47 兩側燈號皆呈現綠色（傾斜 +0 / +3），按下 RECORD 後進入連續自動取樣狀態。', 0)">
+                <img src="S__34414703.jpg" alt="兩側指示燈均呈現綠色" loading="lazy" />
+              </div>
+              <div>
+                <span class="step-badge badge-green">階段三 • 完全校準</span>
+                <h3>達成水平後兩側指示燈均呈現綠色</h3>
+                <p>雙側亮綠燈即完成校準（螢幕顯示傾斜 <span class="mono">+0 / +3</span>、<span class="mono">RECORDING</span>），正式開始每 30 秒一次、連續 5 次的紀錄。</p>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Interactive Simulator -->
+        <div class="simulator-card">
+          <div class="sim-header">
+            <h3>互動模擬：CG-6 電子調平旋鈕測試</h3>
+            <span class="mono" style="font-size: 0.76rem; color: var(--titanium-gold);">CALIBRATION SIM</span>
+          </div>
+
+          <div class="cg6-chassis">
+            <div class="cg6-screen">
+              <div class="cg6-screen-top">
+                <span id="sim-mode">IDLE / STANDBY</span>
+                <span>Timer: 030 | N: 0005</span>
+              </div>
+              <div class="cg6-level-target">
+                <div>
+                  <div style="font-size: 0.74rem; opacity: 0.8;">ELECTRONIC TILT (arcsec)</div>
+                  <div style="font-size: 1.04rem; font-weight: 700; margin: 0.14rem 0;">
+                    X: <span id="sim-x">+150</span> &nbsp; Y: <span id="sim-y">-120</span>
+                  </div>
+                  <div id="sim-reading" style="font-size: 0.86rem; font-weight: 700;">--STANDBY-- mGal</div>
+                </div>
+                <div class="crosshair-box">
+                  <div class="crosshair-zone"></div>
+                  <div id="sim-dot" class="crosshair-dot"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cg6-keypad-bar">
+              <div id="sim-led-left" class="arc-led red">L</div>
+              <button id="sim-record-btn" class="sim-record-btn" type="button">RECORD (請先調平)</button>
+              <div id="sim-led-right" class="arc-led red">R</div>
+            </div>
+          </div>
+
+          <div class="sim-controls">
+            <div class="knob-control priority">
+              <label for="knob-right">
+                <span>① 右側腳架旋鈕</span>
+                <span id="val-right" class="mono">+150</span>
+              </label>
+              <input id="knob-right" type="range" min="-200" max="200" value="150" />
+            </div>
+            <div class="knob-control">
+              <label for="knob-left">
+                <span>② 左側輔助旋鈕</span>
+                <span id="val-left" class="mono">-120</span>
+              </label>
+              <input id="knob-left" type="range" min="-200" max="200" value="-120" />
+            </div>
+          </div>
+
+          <div class="sim-presets">
+            <button type="button" class="metal-btn" onclick="setSimTilt(150, -120)">階段一：紅燈</button>
+            <button type="button" class="metal-btn" onclick="setSimTilt(1, -12)">階段二：右綠左橘</button>
+            <button type="button" class="metal-btn" onclick="setSimTilt(3, 0)">階段三：雙綠燈</button>
+          </div>
+
+          <div id="sim-note" class="sim-status-note">
+            先拖曳「① 右側腳架旋鈕」向 0 靠近，觀察燈號紅 → 橘 → 綠，再將左側調整至雙綠燈後按下 RECORD。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Instrument Specs & Processing Workflow from PDF -->
+    <section id="processing-notes" class="metal-panel">
+      <div class="section-header">
+        <div>
+          <span class="section-tag">Section 1 &amp; 3 • Hardware &amp; Data Processing Log</span>
+          <h2 class="section-title">儀器硬體規格、應用領域與 AI 輔助資料處理過程</h2>
+          <p class="section-desc">整理自《重力測勘實驗》第 1 章（儀器介紹與應用）及第 3 章（Antigravity + Gemini 4 Hydrogen High 處理紀錄）。</p>
+        </div>
+      </div>
+
+      <div class="cards-3col" style="margin-bottom: 1.25rem;">
+        <article class="sub-metal-card">
+          <h3>1.1 核心原理與硬體特色</h3>
+          <ul class="spec-list">
+            <li><strong>無靜電熔凝石英彈簧：</strong>搭配靜電歸零技術，幾乎不受磁場與溫度變化干擾。</li>
+            <li><strong>極高靈敏度：</strong>解析度達 <span class="mono">0.1 μGal</span>，重複標準差 <span class="mono">&lt; 5 μGal</span>。</li>
+            <li><strong>輕量化設計：</strong>含兩顆鋰電池僅 <span class="mono">5.2–5.5 kg</span>（較 CG-5 減輕 35%）。</li>
+            <li><strong>即時自動改正：</strong>自動修正固體潮汐、傾斜、溫度與長期漂移。</li>
+          </ul>
+        </article>
+
+        <article class="sub-metal-card cyan">
+          <h3>1.3 主要應用領域</h3>
+          <ul class="spec-list">
+            <li><strong>構造地質與斷層調查：</strong>由微小重力異常推估斷層錯動、岩漿庫與地層界面。</li>
+            <li><strong>工程地質與空洞探測：</strong>偵測喀斯特溶洞、廢棄礦坑、隧道與下陷潛勢區。</li>
+            <li><strong>資源探勘與水文：</strong>輔助尋找金屬礦床、鹽丘儲集構造與地下水層變化。</li>
+            <li><strong>精密大地測量：</strong>修正大地水準面（Geoid）以提升 GNSS 高程精度。</li>
+          </ul>
+        </article>
+
+        <article class="sub-metal-card chrome">
+          <h3>3.1 AI 資料處理紀錄</h3>
+          <ul class="spec-list">
+            <li><strong>處理工具：</strong>Antigravity（模型：<span class="mono">Gemini 4 Hydrogen High</span>）。</li>
+            <li><strong>流程依據：</strong>讀取 <span class="mono">practice.html</span> 教學指南中的迴圈漂移修正邏輯。</li>
+            <li><strong>執行結果：</strong>補齊 <span class="mono">1202_station_means---重力資料處理.csv</span> 全部 15 站（測點 0→26→0）之經過秒數、修正量、修正後讀數與相對基站值。</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- Section 4: Experimental Reflection from PDF Page 5 -->
+    <section id="reflection" class="metal-panel">
+      <div class="section-header">
+        <div>
+          <span class="section-tag">Section 4 • Field Experience &amp; Reflections</span>
+          <h2 class="section-title">四、實驗心得與反思</h2>
+        </div>
+      </div>
+
+      <div class="cards-3col">
+        <article class="sub-metal-card">
+          <h3>從震測到重力的實作體悟</h3>
+          <p>
+            先前課程做過震測實驗，這次則是重力測勘。過去對重力場的印象多停留在課本理論與公式，直到親自搬運儀器、由右側旋鈕調平、記錄數據，才對重力探勘的完整流程有了具體且踏實的概念。
+          </p>
+        </article>
+        <article class="sub-metal-card cyan">
+          <h3>高階探勘儀器的產業現況</h3>
+          <p>
+            與老師交流後了解到，這類單價約新台幣四百萬元的高精密重力儀全球能製造的廠商極少，技術幾乎由少數幾家壟斷且更新快速；做實驗不只是看數據，也讓人看見國際地球物理設備的產業實況。
+          </p>
+        </article>
+        <article class="sub-metal-card chrome">
+          <h3>AI 輔助與專業把關的平衡</h3>
+          <p>
+            重力資料需進行潮汐、儀器漂移與地形等多項繁瑣修正。透過 Antigravity 協助計算大幅節省時間，但也提醒自己：若只依賴自動化工具而缺少手算或交叉比對，便難以察覺隱藏誤差，仍須以專業知識親自把關驗證。
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Section 5: Field Photo Gallery -->
+    <section id="gallery" class="metal-panel">
+      <div class="section-header">
+        <div>
+          <span class="section-tag">Field Archive • 7 Experimental Photos</span>
+          <h2 class="section-title">實驗現場照片與紀錄影像庫</h2>
+          <p class="section-desc">點擊任意照片可開啟大圖檢視與 90° 旋轉功能（含坐斷科館外椅子的難忘插曲）。</p>
+        </div>
+        <div class="control-row" role="group" aria-label="照片篩選">
+          <button type="button" class="metal-btn active" data-photofilter="all">全部照片 (7)</button>
+          <button type="button" class="metal-btn" data-photofilter="leveling">水平校準 (3)</button>
+          <button type="button" class="metal-btn" data-photofilter="data">紀錄與螢幕 (2)</button>
+          <button type="button" class="metal-btn" data-photofilter="field">施測現場 (2)</button>
+        </div>
+      </div>
+
+      <div id="gallery-grid" class="gallery-grid"></div>
+    </section>
+  </main>
+
+  <footer>
+    重力測勘實驗報告網頁 • 地生二 U11410015 林柏揚 • Scintrex CG-6 Autograv™ 實測與 15 站迴圈漂移資料處理
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lb-title">
+    <div class="lightbox-inner">
+      <div class="lightbox-toolbar">
+        <strong id="lb-title">照片預覽</strong>
+        <div class="lightbox-actions">
+          <button type="button" class="metal-btn" onclick="rotateLightbox(-90)">↺ 左轉 90°</button>
+          <button type="button" class="metal-btn" onclick="rotateLightbox(90)">↻ 右轉 90°</button>
+          <button type="button" class="metal-btn" onclick="closeLightbox()">✕ 關閉</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <img id="lb-img" src="" alt="" />
+      </div>
+      <div id="lb-caption" class="lightbox-caption"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Massive Binary (0 & 1) Data Matrix Canvas Backdrop
+    // =========================================================================
+    (function initBinaryBackdrop() {
+      const canvas = document.getElementById("binary-matrix-bg");
+      const ctx = canvas.getContext("2d");
+      const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let width = 0, height = 0, cols = 0, drops = [], speeds = [];
+      const fontSize = 15;
+
+      function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+        cols = Math.ceil(width / fontSize);
+        drops = Array.from({ length: cols }, () => Math.random() * (height / fontSize));
+        speeds = Array.from({ length: cols }, () => 0.25 + Math.random() * 0.48);
+      }
+
+      function drawStatic() {
+        ctx.fillStyle = "#090b0f";
+        ctx.fillRect(0, 0, width, height);
+        ctx.font = `${fontSize}px "JetBrains Mono", monospace`;
+        for (let c = 0; c < cols; c++) {
+          for (let r = 0; r < Math.ceil(height / fontSize); r++) {
+            if (Math.random() > 0.35) {
+              const bit = Math.random() > 0.5 ? "1" : "0";
+              ctx.fillStyle = (c + r) % 7 === 0 ? "rgba(209, 176, 114, 0.16)" : "rgba(154, 172, 194, 0.11)";
+              ctx.fillText(bit, c * fontSize, r * fontSize);
+            }
+          }
+        }
+      }
+
+      function frame() {
+        ctx.fillStyle = "rgba(9, 11, 15, 0.16)";
+        ctx.fillRect(0, 0, width, height);
+        ctx.font = `${fontSize}px "JetBrains Mono", monospace`;
+
+        for (let i = 0; i < cols; i++) {
+          const bit = Math.random() > 0.5 ? "1" : "0";
+          const x = i * fontSize;
+          const y = drops[i] * fontSize;
+
+          if (i % 9 === 0) {
+            ctx.fillStyle = "rgba(209, 176, 114, 0.32)";
+          } else if (i % 5 === 0) {
+            ctx.fillStyle = "rgba(118, 182, 217, 0.26)";
+          } else {
+            ctx.fillStyle = "rgba(182, 194, 210, 0.2)";
+          }
+
+          ctx.fillText(bit, x, y);
+
+          if (y > height && Math.random() > 0.975) {
+            drops[i] = 0;
+          }
+          drops[i] += speeds[i];
+        }
+        requestAnimationFrame(frame);
+      }
+
+      resize();
+      window.addEventListener("resize", () => {
+        resize();
+        if (prefersReduced) drawStatic();
+      });
+
+      if (prefersReduced) {
+        drawStatic();
+      } else {
+        drawStatic();
+        requestAnimationFrame(frame);
+      }
+    })();
+
+    // =========================================================================
+    // 2. Complete 15-Station Processed Gravity Dataset (from CSV)
+    // =========================================================================
+    const loop15Data = [
+      { seq: 1, station: "0", label: "0 (出發)", time: "01:54:43", n: 5, mean: 2446.47700, median: 2446.4776, sd: 0.00558, suspect: 0, elapsed: "00:00:00", sec: 0, isBase: true },
+      { seq: 2, station: "2", label: "2", time: "02:00:59", n: 5, mean: 2446.44074, median: 2446.4403, sd: 0.00196, suspect: 1, elapsed: "00:06:16", sec: 376, isBase: false },
+      { seq: 3, station: "4", label: "4", time: "02:06:46", n: 5, mean: 2446.44010, median: 2446.4402, sd: 0.00382, suspect: 0, elapsed: "00:12:03", sec: 723, isBase: false },
+      { seq: 4, station: "6", label: "6", time: "02:12:29", n: 5, mean: 2446.42766, median: 2446.4272, sd: 0.00288, suspect: 0, elapsed: "00:17:46", sec: 1066, isBase: false },
+      { seq: 5, station: "8", label: "8", time: "02:19:23", n: 5, mean: 2446.42320, median: 2446.4249, sd: 0.00405, suspect: 1, elapsed: "00:24:40", sec: 1480, isBase: false },
+      { seq: 6, station: "10", label: "10", time: "02:25:23", n: 5, mean: 2446.41652, median: 2446.4161, sd: 0.00444, suspect: 1, elapsed: "00:30:40", sec: 1840, isBase: false },
+      { seq: 7, station: "12", label: "12", time: "02:32:20", n: 5, mean: 2446.41380, median: 2446.4109, sd: 0.00592, suspect: 0, elapsed: "00:37:37", sec: 2257, isBase: false },
+      { seq: 8, station: "14", label: "14", time: "02:39:34", n: 5, mean: 2446.39640, median: 2446.3934, sd: 0.00793, suspect: 1, elapsed: "00:44:51", sec: 2691, isBase: false },
+      { seq: 9, station: "16", label: "16", time: "02:45:42", n: 5, mean: 2446.37774, median: 2446.3773, sd: 0.00448, suspect: 0, elapsed: "00:50:59", sec: 3059, isBase: false },
+      { seq: 10, station: "18", label: "18", time: "02:51:38", n: 5, mean: 2446.37104, median: 2446.3664, sd: 0.01425, suspect: 1, elapsed: "00:56:55", sec: 3415, isBase: false },
+      { seq: 11, station: "20", label: "20", time: "02:58:03", n: 5, mean: 2446.34322, median: 2446.3440, sd: 0.00284, suspect: 0, elapsed: "01:03:20", sec: 3800, isBase: false },
+      { seq: 12, station: "22", label: "22", time: "03:03:40", n: 5, mean: 2446.31724, median: 2446.3160, sd: 0.00793, suspect: 0, elapsed: "01:08:57", sec: 4137, isBase: false },
+      { seq: 13, station: "24", label: "24", time: "03:10:35", n: 5, mean: 2446.30312, median: 2446.3037, sd: 0.00201, suspect: 0, elapsed: "01:15:52", sec: 4552, isBase: false },
+      { seq: 14, station: "26", label: "26", time: "03:16:39", n: 5, mean: 2446.29758, median: 2446.2985, sd: 0.00354, suspect: 1, elapsed: "01:21:56", sec: 4916, isBase: false },
+      { seq: 15, station: "0", label: "0 (閉合)", time: "03:26:22", n: 5, mean: 2446.48124, median: 2446.4811, sd: 0.00111, suspect: 0, elapsed: "01:31:39", sec: 5499, isBase: true }
+    ];
+
+    const state = {
+      metric: "mean",
+      closureDrift: 0.00424,
+      filter: "all",
+      sort: "seq",
+      search: "",
+      chartMode: "rel",
+      selectedSeq: 1
+    };
+
+    const TOTAL_SEC = 5499;
+
+    function computeProcessedRows() {
+      const baseVal = loop15Data[0][state.metric];
+      const driftRate = state.closureDrift / TOTAL_SEC;
+      return loop15Data.map((row) => {
+        const val = row[state.metric];
+        const corr = driftRate * row.sec;
+        const fixed = val - corr;
+        const rel = fixed - baseVal;
+        return {
+          ...row,
+          val,
+          corr,
+          fixed,
+          rel,
+          sdMicro: row.sd * 1000,
+          driftRate
+        };
+      });
+    }
+
+    function filterAndSortRows(rows) {
+      let res = rows.filter((r) => {
+        if (state.filter === "suspect" && r.suspect === 0) return false;
+        if (state.filter === "stable" && r.sdMicro >= 5) return false;
+        if (state.filter === "base" && !r.isBase) return false;
+        if (state.search.trim() !== "") {
+          const q = state.search.trim().toLowerCase();
+          if (!r.label.toLowerCase().includes(q) && !r.time.includes(q)) return false;
+        }
+        return true;
+      });
+      if (state.sort === "rel-asc") {
+        res.sort((a, b) => a.rel - b.rel);
+      } else if (state.sort === "sd-desc") {
+        res.sort((a, b) => b.sd - a.sd);
+      } else {
+        res.sort((a, b) => a.seq - b.seq);
+      }
+      return res;
+    }
+
+    function renderLoopSummary(rows) {
+      const rate = state.closureDrift / TOTAL_SEC;
+      const st26 = rows.find((r) => r.seq === 14);
+      const avgSd = rows.reduce((s, r) => s + r.sdMicro, 0) / rows.length;
+      const suspectCount = rows.reduce((s, r) => s + r.suspect, 0);
+
+      document.getElementById("loop-summary-strip").innerHTML = `
+        <div class="summary-box">
+          <span>閉合差 / 漂移率</span>
+          <strong>${state.closureDrift >= 0 ? "+" : ""}${state.closureDrift.toFixed(5)} mGal</strong>
+          <small class="mono">${rate.toExponential(5)} mGal/s</small>
+        </div>
+        <div class="summary-box cyan">
+          <span>測點 26 相對基站</span>
+          <strong>${st26.rel.toFixed(5)} mGal</strong>
+          <small>修正後 ${st26.fixed.toFixed(5)} mGal</small>
+        </div>
+        <div class="summary-box green">
+          <span>平均單站標準差 σ</span>
+          <strong>±${avgSd.toFixed(2)} μGal</strong>
+          <small>最大 σ：測點 18 (±14.25 μGal)</small>
+        </div>
+        <div class="summary-box">
+          <span>總筆數 / 存疑判讀</span>
+          <strong>75 筆 (${suspectCount} 筆待確認)</strong>
+          <small>15 站 × 每站 30 秒 5 連測</small>
+        </div>
+      `;
+    }
+
+    function renderLoopInspector(rows) {
+      const row = rows.find((r) => r.seq === state.selectedSeq) || rows[0];
+      document.getElementById("insp-badge").textContent = `設站 ${row.seq} • 測點 ${row.label}`;
+      document.getElementById("insp-kv").innerHTML = `
+        <div class="kv-box"><span>中間時間 / 經過秒數</span><strong>${row.time} (${row.sec}s)</strong></div>
+        <div class="kv-box"><span>${state.metric === "mean" ? "平均讀數" : "中位數讀數"}</span><strong>${row.val.toFixed(5)} mGal</strong></div>
+        <div class="kv-box"><span>漂移修正量</span><strong style="color:var(--titanium-gold);">${row.corr.toFixed(9)}</strong></div>
+        <div class="kv-box"><span>相對基站 Δg</span><strong style="color:var(--steel-cyan);">${row.rel >= 0 ? "+" : ""}${row.rel.toFixed(5)} mGal</strong></div>
+      `;
+      document.getElementById("insp-formula").innerHTML = `
+        <strong>第 ${row.seq} 站運算過程（σ = ±${row.sdMicro.toFixed(2)} μGal，存疑 ${row.suspect} 筆）</strong>
+        <code>修正量 = ${row.driftRate.toExponential(5)} × ${row.sec} = ${row.corr.toFixed(9)} mGal</code>
+        <code>修正後 = ${row.val.toFixed(5)} − ${row.corr.toFixed(6)} = ${row.fixed.toFixed(5)} mGal</code>
+        <code>相對基站 = ${row.fixed.toFixed(5)} − ${rows[0].val.toFixed(5)} = ${row.rel.toFixed(5)} mGal (${(row.rel * 1000).toFixed(1)} μGal)</code>
+      `;
+    }
+
+    function renderLoopChart(rows) {
+      const svg = document.getElementById("loop-chart");
+      const W = 740, H = 310;
+      const pad = { top: 28, right: 26, bottom: 48, left: 74 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+      const xStep = plotW / (rows.length - 1);
+
+      let out = "";
+      const titleEl = document.getElementById("chart-title");
+
+      if (state.chartMode === "rel") {
+        titleEl.textContent = "15 站相對基站 Δg 變化曲線（含測點 0 閉合歸零）";
+        const minY = -0.20, maxY = 0.02;
+        const yPos = (v) => pad.top + ((maxY - v) / (maxY - minY)) * plotH;
+
+        [-0.18, -0.15, -0.10, -0.05, 0].forEach((t) => {
+          const y = yPos(t);
+          out += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="rgba(255,255,255,${t === 0 ? 0.28 : 0.08})" stroke-dasharray="${t === 0 ? "" : "4 4"}" />`;
+          out += `<text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" fill="#9aa7b8" font-size="10.5" font-family="JetBrains Mono, monospace">${t.toFixed(2)}</text>`;
+        });
+
+        const pts = rows.map((r, i) => [pad.left + i * xStep, yPos(r.rel)]);
+        const pathD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+        out += `<path d="${pathD}" fill="none" stroke="#d1b072" stroke-width="2.5" />`;
+
+        rows.forEach((r, i) => {
+          const [cx, cy] = pts[i];
+          const sel = r.seq === state.selectedSeq;
+          out += `
+            <g style="cursor:pointer" onclick="selectLoopRow(${r.seq})">
+              <circle cx="${cx}" cy="${cy}" r="${sel ? 7.5 : 5}" fill="${sel ? "#28cd41" : (r.suspect > 0 ? "#ff9500" : "#76b6d9")}" stroke="#090b0f" stroke-width="2" />
+              <text x="${cx}" y="${H - pad.bottom + 18}" text-anchor="middle" fill="${sel ? "#28cd41" : "#cfd8e3"}" font-size="10" font-family="JetBrains Mono, monospace">${r.station}</text>
+            </g>
+          `;
+        });
+      } else if (state.chartMode === "rawfixed") {
+        titleEl.textContent = "漂移修正前（藍虛線）vs 修正後（金實線）mGal";
+        const minY = 2446.285, maxY = 2446.495;
+        const yPos = (v) => pad.top + ((maxY - v) / (maxY - minY)) * plotH;
+
+        [2446.30, 2446.35, 2446.40, 2446.45, 2446.48].forEach((t) => {
+          const y = yPos(t);
+          out += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />`;
+          out += `<text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" fill="#9aa7b8" font-size="10" font-family="JetBrains Mono, monospace">${t.toFixed(2)}</text>`;
+        });
+
+        const rawPts = rows.map((r, i) => [pad.left + i * xStep, yPos(r.val)]);
+        const fixPts = rows.map((r, i) => [pad.left + i * xStep, yPos(r.fixed)]);
+        out += `<path d="${rawPts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}" fill="none" stroke="#76b6d9" stroke-width="2" stroke-dasharray="5 4" />`;
+        out += `<path d="${fixPts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}" fill="none" stroke="#d1b072" stroke-width="2.5" />`;
+
+        rows.forEach((r, i) => {
+          const [cx, cy] = fixPts[i];
+          const sel = r.seq === state.selectedSeq;
+          out += `
+            <g style="cursor:pointer" onclick="selectLoopRow(${r.seq})">
+              <circle cx="${cx}" cy="${cy}" r="${sel ? 7.5 : 5}" fill="${sel ? "#28cd41" : "#d1b072"}" stroke="#090b0f" stroke-width="2" />
+              <text x="${cx}" y="${H - pad.bottom + 18}" text-anchor="middle" fill="${sel ? "#28cd41" : "#cfd8e3"}" font-size="10" font-family="JetBrains Mono, monospace">${r.station}</text>
+            </g>
+          `;
+        });
+      } else {
+        titleEl.textContent = "各測站 5 次連測標準差 σ（μGal）— 橘色代表含存疑讀數";
+        const maxY = 16;
+        const yPos = (v) => pad.top + ((maxY - v) / maxY) * plotH;
+
+        [0, 5, 10, 15].forEach((t) => {
+          const y = yPos(t);
+          out += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="${t === 5 ? "rgba(40,205,65,0.45)" : "rgba(255,255,255,0.08)"}" stroke-dasharray="4 4" />`;
+          out += `<text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" fill="#9aa7b8" font-size="10.5" font-family="JetBrains Mono, monospace">${t}</text>`;
+        });
+        out += `<text x="${W - pad.right}" y="${yPos(5) - 5}" text-anchor="end" fill="#75eb87" font-size="9.5">CG-6 規格標準差 5 μGal</text>`;
+
+        rows.forEach((r, i) => {
+          const cx = pad.left + i * xStep;
+          const barW = 22;
+          const y = yPos(r.sdMicro);
+          const barH = (H - pad.bottom) - y;
+          const sel = r.seq === state.selectedSeq;
+          const fill = sel ? "#28cd41" : (r.suspect > 0 ? "#ff9500" : "#76b6d9");
+          out += `
+            <g style="cursor:pointer" onclick="selectLoopRow(${r.seq})">
+              <rect x="${cx - barW / 2}" y="${y}" width="${barW}" height="${barH}" rx="4" fill="${fill}" opacity="0.88" />
+              <text x="${cx}" y="${H - pad.bottom + 18}" text-anchor="middle" fill="${sel ? "#28cd41" : "#cfd8e3"}" font-size="10" font-family="JetBrains Mono, monospace">${r.station}</text>
+            </g>
+          `;
+        });
+      }
+
+      out += `<text x="${W / 2}" y="${H - 8}" text-anchor="middle" fill="#9aa7b8" font-size="11">設站測點順序（0 → 26 → 0 回基站閉合）</text>`;
+      svg.innerHTML = out;
+    }
+
+    function renderLoopTable(allRows) {
+      const visible = filterAndSortRows(allRows);
+      const tbody = document.getElementById("loop-table-body");
+      tbody.innerHTML = visible
+        .map((r) => `
+          <tr class="${r.seq === state.selectedSeq ? "active-row" : ""}" onclick="selectLoopRow(${r.seq})">
+            <td class="mono">${r.seq}</td>
+            <td><span class="station-pill">${r.label}</span></td>
+            <td class="mono">${r.time}</td>
+            <td class="mono">${r.sec}</td>
+            <td class="mono">${r.val.toFixed(5)}</td>
+            <td class="mono" style="color: ${r.sdMicro > 5 ? "#ffbe5c" : "#76b6d9"};">±${r.sdMicro.toFixed(2)}</td>
+            <td><span class="suspect-pill ${r.suspect > 0 ? "suspect-1" : "suspect-0"}">${r.suspect} 筆</span></td>
+            <td class="mono" style="color: var(--titanium-gold);">${r.corr === 0 ? "0" : r.corr.toFixed(9)}</td>
+            <td class="mono" style="font-weight:700; color:#fff;">${r.fixed.toFixed(5)}</td>
+            <td class="mono" style="color:${r.rel === 0 ? "#75eb87" : "#d8e3ef"};">${r.rel === 0 ? "0.00000" : r.rel.toFixed(5)}</td>
+          </tr>
+        `)
+        .join("");
+    }
+
+    function updateLoopOrganizer() {
+      const allRows = computeProcessedRows();
+      renderLoopSummary(allRows);
+      renderLoopChart(allRows);
+      renderLoopInspector(allRows);
+      renderLoopTable(allRows);
+    }
+
+    function selectLoopRow(seq) {
+      state.selectedSeq = seq;
+      updateLoopOrganizer();
+    }
+
+    // Bind Organizer Controls
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll('[data-view]').forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const v = btn.dataset.view;
+        document.getElementById("view-loop15").style.display = v === "loop15" ? "block" : "none";
+        document.getElementById("view-raw45").style.display = v === "raw45" ? "block" : "none";
+      });
+    });
+
+    document.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll('[data-filter]').forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.filter = btn.dataset.filter;
+        updateLoopOrganizer();
+      });
+    });
+
+    document.querySelectorAll('[data-chartmode]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll('[data-chartmode]').forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.chartMode = btn.dataset.chartmode;
+        updateLoopOrganizer();
+      });
+    });
+
+    document.getElementById("sort-select").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      updateLoopOrganizer();
+    });
+
+    document.getElementById("station-search").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      updateLoopOrganizer();
+    });
+
+    document.getElementById("metric-mean-btn").addEventListener("click", () => {
+      state.metric = "mean";
+      document.getElementById("metric-mean-btn").classList.add("active");
+      document.getElementById("metric-median-btn").classList.remove("active");
+      updateLoopOrganizer();
+    });
+
+    document.getElementById("metric-median-btn").addEventListener("click", () => {
+      state.metric = "median";
+      document.getElementById("metric-median-btn").classList.add("active");
+      document.getElementById("metric-mean-btn").classList.remove("active");
+      updateLoopOrganizer();
+    });
+
+    const closureSlider = document.getElementById("closure-slider");
+    const closureReadout = document.getElementById("closure-readout");
+    closureSlider.addEventListener("input", () => {
+      state.closureDrift = parseFloat(closureSlider.value);
+      closureReadout.textContent = `${state.closureDrift >= 0 ? "+" : ""}${state.closureDrift.toFixed(5)} mGal`;
+      updateLoopOrganizer();
+    });
+
+    document.getElementById("reset-calc-btn").addEventListener("click", () => {
+      state.metric = "mean";
+      state.closureDrift = 0.00424;
+      state.filter = "all";
+      state.sort = "seq";
+      state.search = "";
+      closureSlider.value = 0.00424;
+      closureReadout.textContent = "+0.00424 mGal";
+      document.getElementById("sort-select").value = "seq";
+      document.getElementById("station-search").value = "";
+      document.getElementById("metric-mean-btn").classList.add("active");
+      document.getElementById("metric-median-btn").classList.remove("active");
+      document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle("active", b.dataset.filter === "all"));
+      updateLoopOrganizer();
+    });
+
+    document.getElementById("export-csv-btn").addEventListener("click", () => {
+      const rows = computeProcessedRows();
+      const header = ["設站序", "測點編號", "中間時間", "經過秒數", "讀數_mGal", "標準差_mGal", "存疑筆數", "漂移修正量", "修正後_mGal", "相對基站_mGal"];
+      const lines = [header.join(",")].concat(
+        rows.map((r) => [r.seq, r.label, r.time, r.sec, r.val.toFixed(5), r.sd.toFixed(5), r.suspect, r.corr.toFixed(9), r.fixed.toFixed(5), r.rel.toFixed(5)].join(","))
+      );
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "1202_gravity_processed.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    updateLoopOrganizer();
+
+    // =========================================================================
+    // 3. Raw 45 Readings (Stations 0-16 from Handwritten Sheet S__34414701.jpg)
+    // =========================================================================
+    const raw45Data = [
+      { station: "0", readings: [{ val: 2446.4696, time: "01:53:43" }, { val: 2446.4776, time: "01:54:13" }, { val: 2446.4840, time: "01:54:43" }, { val: 2446.4801, time: "01:55:13" }, { val: 2446.4737, time: "01:55:43" }] },
+      { station: "2", readings: [{ val: 2446.4409, time: "01:59:59" }, { val: 2446.4446, time: "02:00:29" }, { val: 2446.4391, time: "02:00:59" }, { val: 2446.4394, time: "02:01:29" }, { val: 2446.4403, time: "02:01:59" }] },
+      { station: "4", readings: [{ val: 2446.4371, time: "02:05:46" }, { val: 2446.4356, time: "02:06:16" }, { val: 2446.4429, time: "02:06:46" }, { val: 2446.4447, time: "02:07:16" }, { val: 2446.4402, time: "02:07:46" }] },
+      { station: "6m", readings: [{ val: 2446.4274, time: "02:11:29" }, { val: 2446.4249, time: "02:11:59" }, { val: 2446.4263, time: "02:12:29" }, { val: 2446.4272, time: "02:12:59" }, { val: 2446.4325, time: "02:13:29" }] },
+      { station: "8", readings: [{ val: 2446.4163, time: "02:18:23" }, { val: 2446.4266, time: "02:18:53" }, { val: 2446.4231, time: "02:19:23" }, { val: 2446.4249, time: "02:19:53" }, { val: 2446.4251, time: "02:20:23" }] },
+      { station: "10", readings: [{ val: 2446.4132, time: "02:24:23" }, { val: 2446.4195, time: "02:24:53" }, { val: 2446.4161, time: "02:25:23" }, { val: 2446.4223, time: "02:25:53" }, { val: 2446.4115, time: "02:26:23" }] },
+      { station: "12", readings: [{ val: 2446.4006, time: "02:31:20" }, { val: 2446.4077, time: "02:31:50" }, { val: 2446.4197, time: "02:32:20" }, { val: 2446.4101, time: "02:32:50" }, { val: 2446.4109, time: "02:33:20" }] },
+      { station: "14", readings: [{ val: 2446.3934, time: "02:38:34" }, { val: 2446.3890, time: "02:39:04" }, { val: 2446.4087, time: "02:39:34" }, { val: 2446.3996, time: "02:40:04" }, { val: 2446.3913, time: "02:40:34" }] },
+      { station: "16", readings: [{ val: 2446.3823, time: "02:44:42" }, { val: 2446.3723, time: "02:45:12" }, { val: 2446.3773, time: "02:45:42" }, { val: 2446.3746, time: "02:46:12" }, { val: 2446.3822, time: "02:46:42" }] }
+    ];
+
+    raw45Data.forEach((st) => {
+      const vals = st.readings.map((r) => r.val);
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const variance = vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
+      st.mean = mean;
+      st.sdMicro = Math.sqrt(variance) * 1000;
+    });
+
+    const rawTbody = document.getElementById("raw-table-body");
+    raw45Data.forEach((st, idx) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><span class="station-pill">${st.station}</span></td>
+        ${st.readings.map((r) => `<td class="mono">${r.val.toFixed(4)}<span style="display:block;font-size:0.73rem;color:var(--chrome-dim);">${r.time}</span></td>`).join("")}
+        <td class="mono" style="font-weight:700;color:#fff;">${st.mean.toFixed(4)}</td>
+        <td class="mono" style="color:var(--steel-cyan);">±${st.sdMicro.toFixed(1)}</td>
+      `;
+      tr.addEventListener("click", () => selectRawStation(idx));
+      rawTbody.appendChild(tr);
+    });
+
+    function selectRawStation(activeIdx = 0) {
+      const svg = document.getElementById("raw-chart");
+      const W = 740, H = 290;
+      const pad = { top: 24, right: 28, bottom: 44, left: 74 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+      const minY = 2446.365, maxY = 2446.490;
+      const xStep = plotW / (raw45Data.length - 1);
+      const yPos = (v) => pad.top + ((maxY - v) / (maxY - minY)) * plotH;
+
+      let out = "";
+      [2446.38, 2446.40, 2446.42, 2446.44, 2446.46, 2446.48].forEach((t) => {
+        const y = yPos(t);
+        out += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />`;
+        out += `<text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" fill="#9aa7b8" font-size="10" font-family="JetBrains Mono, monospace">${t.toFixed(2)}</text>`;
+      });
+
+      const pts = raw45Data.map((st, i) => [pad.left + i * xStep, yPos(st.mean)]);
+      out += `<path d="${pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}" fill="none" stroke="#d1b072" stroke-width="2.4" />`;
+
+      raw45Data.forEach((st, i) => {
+        const cx = pad.left + i * xStep;
+        const cy = yPos(st.mean);
+        const sel = i === activeIdx;
+        st.readings.forEach((r) => {
+          out += `<circle cx="${cx}" cy="${yPos(r.val)}" r="3.2" fill="#76b6d9" opacity="0.7" />`;
+        });
+        out += `
+          <g style="cursor:pointer" onclick="selectRawStation(${i})">
+            <circle cx="${cx}" cy="${cy}" r="${sel ? 7 : 5}" fill="${sel ? "#28cd41" : "#d1b072"}" stroke="#090b0f" stroke-width="2" />
+            <text x="${cx}" y="${H - pad.bottom + 18}" text-anchor="middle" fill="${sel ? "#28cd41" : "#cfd8e3"}" font-size="11" font-family="JetBrains Mono, monospace">${st.station}</text>
+          </g>
+        `;
+      });
+
+      svg.innerHTML = out;
+      document.querySelectorAll("#raw-table-body tr").forEach((tr, i) => tr.classList.toggle("active-row", i === activeIdx));
+      const st = raw45Data[activeIdx];
+      document.getElementById("raw-tooltip").innerHTML = `<strong>測點 ${st.station}</strong>（${st.readings[0].time} – ${st.readings[4].time}）｜5 筆平均：<strong class="mono" style="color:#fff;">${st.mean.toFixed(4)} mGal</strong>｜標準差 <span class="mono">±${st.sdMicro.toFixed(1)} μGal</span>`;
+    }
+
+    selectRawStation(0);
+
+    // =========================================================================
+    // 4. Interactive CG-6 Leveling Simulator
+    // =========================================================================
+    const knobRight = document.getElementById("knob-right");
+    const knobLeft = document.getElementById("knob-left");
+    const valRight = document.getElementById("val-right");
+    const valLeft = document.getElementById("val-left");
+    const simX = document.getElementById("sim-x");
+    const simY = document.getElementById("sim-y");
+    const simDot = document.getElementById("sim-dot");
+    const ledLeft = document.getElementById("sim-led-left");
+    const ledRight = document.getElementById("sim-led-right");
+    const recBtn = document.getElementById("sim-record-btn");
+    const simMode = document.getElementById("sim-mode");
+    const simReading = document.getElementById("sim-reading");
+    const simNote = document.getElementById("sim-note");
+    let recordTimer = null;
+
+    function getLedClass(tilt) {
+      const a = Math.abs(tilt);
+      if (a <= 5) return "green";
+      if (a <= 35) return "orange";
+      return "red";
+    }
+
+    function updateSimulator() {
+      if (recordTimer) {
+        clearInterval(recordTimer);
+        recordTimer = null;
+      }
+      const rx = parseInt(knobRight.value, 10);
+      const ly = parseInt(knobLeft.value, 10);
+      valRight.textContent = (rx >= 0 ? "+" : "") + rx;
+      valLeft.textContent = (ly >= 0 ? "+" : "") + ly;
+      simX.textContent = (rx >= 0 ? "+" : "") + rx;
+      simY.textContent = (ly >= 0 ? "+" : "") + ly;
+
+      simDot.style.left = `calc(50% + ${Math.max(-31, Math.min(31, rx * 0.16))}px)`;
+      simDot.style.top = `calc(50% + ${Math.max(-31, Math.min(31, ly * 0.16))}px)`;
+
+      const rState = getLedClass(rx);
+      const lState = getLedClass(ly);
+      ledRight.className = `arc-led ${rState}`;
+      ledLeft.className = `arc-led ${lState}`;
+
+      const ready = rState === "green" && lState === "green";
+      recBtn.classList.toggle("ready", ready);
+      recBtn.textContent = ready ? "RECORD（可啟動 5 連測）" : "RECORD（請先調平）";
+      simMode.textContent = ready ? "LEVEL OK • READY" : "IDLE / STANDBY";
+      simReading.textContent = ready ? "2446.4770 mGal (READY)" : "--STANDBY-- mGal";
+
+      if (ready) {
+        simNote.textContent = "雙側皆亮綠燈，校準完成！現在可按下「RECORD」模擬 30 秒 × 5 次連續取樣。";
+      } else if (rState === "green" && lState !== "green") {
+        simNote.textContent = "右側已轉綠燈（對照實驗階段二），請繼續調整左側旋鈕使兩側同時亮綠燈。";
+      } else if (rState === "orange" || lState === "orange") {
+        simNote.textContent = "燈號進入橘燈過渡區，正逼近電子水平零點（±5 arcsec 內轉為綠燈）。";
+      } else {
+        simNote.textContent = "請先轉動「① 右側腳架旋鈕」向 0 靠近，引導燈號紅 → 橘 → 綠。";
+      }
+
+      document.querySelectorAll(".led-stage").forEach((el) => el.classList.remove("active"));
+      if (ready) document.querySelector('.led-stage[data-preset="green"]').classList.add("active");
+      else if (rState !== "red" || lState !== "red") document.querySelector('.led-stage[data-preset="orange"]').classList.add("active");
+      else document.querySelector('.led-stage[data-preset="red"]').classList.add("active");
+    }
+
+    function setSimTilt(rx, ly) {
+      knobRight.value = rx;
+      knobLeft.value = ly;
+      updateSimulator();
+    }
+
+    knobRight.addEventListener("input", updateSimulator);
+    knobLeft.addEventListener("input", updateSimulator);
+
+    document.querySelectorAll(".led-stage").forEach((stage) => {
+      stage.addEventListener("click", () => {
+        const p = stage.dataset.preset;
+        if (p === "red") setSimTilt(150, -120);
+        if (p === "orange") setSimTilt(1, -12);
+        if (p === "green") setSimTilt(3, 0);
+      });
+    });
+
+    recBtn.addEventListener("click", () => {
+      if (!recBtn.classList.contains("ready")) {
+        simNote.textContent = "必須先調整至雙側綠燈（X、Y 均在 ±5 arcsec 內）才能按下 RECORD 紀錄！";
+        return;
+      }
+      if (recordTimer) return;
+      let cycle = 1;
+      const sampleVals = [2446.4696, 2446.4776, 2446.4840, 2446.4801, 2446.4737];
+      simMode.textContent = `RECORDING (${cycle}/5)`;
+      simReading.textContent = `#1: ${sampleVals[0].toFixed(4)} mGal`;
+      simNote.textContent = "自動取樣中：Timer: 030 s，連續量測 5 筆（加速預覽）...";
+
+      recordTimer = setInterval(() => {
+        cycle += 1;
+        if (cycle <= 5) {
+          simMode.textContent = `RECORDING (${cycle}/5)`;
+          simReading.textContent = `#${cycle}: ${sampleVals[cycle - 1].toFixed(4)} mGal`;
+        } else {
+          clearInterval(recordTimer);
+          recordTimer = null;
+          simMode.textContent = "COMPLETED (5/5)";
+          simReading.textContent = "AVG: 2446.4770 mGal";
+          simNote.textContent = "5 次連續取樣完成，可移動至下一測站並重新由右側旋鈕調平。";
+        }
+      }, 800);
+    });
+
+    updateSimulator();
+
+    // =========================================================================
+    // 5. Photo Gallery & Lightbox
+    // =========================================================================
+    const photos = [
+      {
+        file: "S__34414705.jpg",
+        category: "leveling",
+        tag: "校準階段一 • 紅燈",
+        title: "未達水平，左右校準指示燈呈現紅色",
+        desc: "剛置於測點時兩側彎月形指示燈皆亮紅燈，表示傾斜量超出容許範圍。",
+        rotate: 0
+      },
+      {
+        file: "S__34414704.jpg",
+        category: "leveling",
+        tag: "校準階段二 • 紅→橘→綠",
+        title: "自右側旋鈕開始調整水平直到綠色",
+        desc: "01:42:55 轉動右側腳架旋鈕使右側轉綠、左側呈現橘燈過渡（傾斜 -12 / +1）。",
+        rotate: 0
+      },
+      {
+        file: "S__34414703.jpg",
+        category: "leveling",
+        tag: "校準階段三 • 雙綠燈",
+        title: "達成水平後兩側指示燈均呈現綠色",
+        desc: "01:44:47 兩側均呈綠色（傾斜 +0 / +3），啟動 RECORD 連續量測（2446.3322 mGal）。",
+        rotate: 0
+      },
+      {
+        file: "S__34414702.jpg",
+        category: "data",
+        tag: "螢幕讀數 • 已轉正",
+        title: "CG-6 螢幕近拍：Timer 030 / N 0005",
+        desc: "顯示 02:38:34 至 02:40:34 間隔 30 秒之 5 筆測點 14 讀數（2446.3934–2446.3913 mGal）。",
+        rotate: -90
+      },
+      {
+        file: "S__34414701.jpg",
+        category: "data",
+        tag: "實驗紀錄表",
+        title: "紙本重力量測紀錄表（測點 0 – 16）",
+        desc: "手寫抄錄每點連續 5 筆重力值與時間，表頭標註日期、地點與迴圈。",
+        rotate: 0
+      },
+      {
+        file: "S__34414707.jpg",
+        category: "field",
+        tag: "現場架設",
+        title: "CG-6 架設於戶外洗石子台階",
+        desc: "特製三腳架底座落地穩定支撐，側邊可見雙軸電子傾斜感測器視窗。",
+        rotate: 0
+      },
+      {
+        file: "S__34414706.jpg",
+        category: "field",
+        tag: "戶外實作 • 現場插曲",
+        title: "重力探勘野外施測現場與組員",
+        desc: "於戶外鋪石平台進行測線分組量測。註：和其他同學等待測量期間不小心將場地的椅子坐斷的插曲。",
+        rotate: 0
+      }
+    ];
+
+    const galleryGrid = document.getElementById("gallery-grid");
+
+    function renderGallery(filter = "all") {
+      const list = filter === "all" ? photos : photos.filter((p) => p.category === filter);
+      galleryGrid.innerHTML = list
+        .map(
+          (p) => `
+          <article class="photo-card">
+            <div class="photo-media ${p.rotate === -90 ? "rotate-upright" : ""}"
+                 onclick="openLightbox('${p.file}', '${p.title.replace(/'/g, "\\'")}', '${p.desc.replace(/'/g, "\\'")}', ${p.rotate})">
+              <img src="${p.file}" alt="${p.title}" loading="lazy" />
+              <span class="photo-tag">${p.tag}</span>
+            </div>
+            <div class="photo-body">
+              <h4>${p.title}</h4>
+              <p>${p.desc}</p>
+              <div class="photo-filename">${p.file}</div>
+            </div>
+          </article>
+        `
+        )
+        .join("");
+    }
+
+    document.querySelectorAll("[data-photofilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-photofilter]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderGallery(btn.dataset.photofilter);
+      });
+    });
+
+    renderGallery("all");
+
+    let currentLbRotation = 0;
+    const lightbox = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lb-img");
+    const lbTitle = document.getElementById("lb-title");
+    const lbCaption = document.getElementById("lb-caption");
+
+    function applyLightboxTransform() {
+      const isQuarterTurn = Math.abs(currentLbRotation % 180) === 90;
+      lbImg.style.maxWidth = isQuarterTurn ? "58vh" : "100%";
+      lbImg.style.maxHeight = isQuarterTurn ? "78vw" : "62vh";
+      lbImg.style.transform = `rotate(${currentLbRotation}deg)`;
+    }
+
+    function openLightbox(src, title, desc, initialRotate = 0) {
+      currentLbRotation = initialRotate;
+      lbImg.src = src;
+      lbImg.alt = title;
+      applyLightboxTransform();
+      lbTitle.textContent = title;
+      lbCaption.textContent = desc;
+      lightbox.classList.add("open");
+    }
+
+    function rotateLightbox(delta) {
+      currentLbRotation += delta;
+      applyLightboxTransform();
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove("open");
+    }
+
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) closeLightbox();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && lightbox.classList.contains("open")) closeLightbox();
+    });
+  </script>
+</body>
+</html>
